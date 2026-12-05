@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grok Write Coach</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#6b7280; --accent:#0b6bcb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 24px; background:#0b2545; color:#fff; }
+  header h1 { margin:0; font-size:1.4rem; } header p { margin:4px 0 0; opacity:.8; }
+  main { max-width:1100px; margin:24px auto; padding:0 16px; display:grid; gap:16px; grid-template-columns:1fr 1fr; }
+  @media (max-width: 800px) { main { grid-template-columns:1fr; } }
+  .card { background:var(--card); border-radius:12px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  textarea { width:100%; min-height:260px; font:inherit; padding:12px; border:1px solid #d1d5db; border-radius:8px; resize:vertical; }
+  .row { display:flex; gap:8px; align-items:center; margin-top:12px; flex-wrap:wrap; }
+  button { background:var(--accent); color:#fff; border:0; padding:10px 18px; border-radius:8px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  select { padding:9px; border-radius:8px; border:1px solid #d1d5db; font:inherit; }
+  #annotated { white-space:pre-wrap; line-height:1.7; min-height:120px; }
+  del { background:#fde2e2; color:#9b1c1c; } ins { background:#dcfce7; color:#14532d; text-decoration:none; cursor:help; }
+  ins:hover { outline:2px solid #16a34a; }
+  ol { padding-left:20px; } li { margin-bottom:8px; }
+  .tag { display:inline-block; font-size:.75rem; padding:1px 8px; border-radius:99px; background:#e0e7ff; color:#3730a3; margin-right:6px; }
+  .muted { color:var(--muted); } .error { color:#b91c1c; }
+</style>
+</head>
+<body>
+<header><h1>Grok Write Coach</h1><p>Grammar, clarity and tone – with an explanation for every change.</p></header>
+<main>
+  <section class="card">
+    <label for="text"><strong>Your text</strong></label>
+    <textarea id="text" placeholder="Paste your text here...">Hi! i was wondering if you have any openings next week, my back has been hurting since monday and its not getting any better.</textarea>
+    <div class="row">
+      <label for="tone">Tone:</label>
+      <select id="tone">
+        <option value="keep">Keep my tone</option>
+        <option value="formal">Formal</option>
+        <option value="casual">Casual</option>
+        <option value="persuasive">Persuasive</option>
+      </select>
+      <button id="go">Review text</button>
+      <span id="status" class="muted"></span>
+    </div>
+  </section>
+  <section class="card">
+    <strong>Changes in your text</strong>
+    <div id="annotated" class="muted">Results appear here.</div>
+    <div class="row"><button id="copy" disabled>Copy improved text</button></div>
+  </section>
+  <section class="card" style="grid-column:1/-1">
+    <strong>Explanations</strong>
+    <ol id="explanations"></ol>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let corrected = "";
+
+function render(data) {
+  const t = data.original; let pos = 0; let html = "";
+  data.changes.forEach((c, i) => {
+    html += esc(t.slice(pos, c.start));
+    html += `<del>${esc(c.original)}</del><ins title="${esc(c.explanation)}">${esc(c.replacement)}<sup>${i + 1}</sup></ins>`;
+    pos = c.end;
+  });
+  html += esc(t.slice(pos));
+  $("annotated").classList.remove("muted");
+  $("annotated").innerHTML = data.changes.length ? html : "No changes needed – nicely written!";
+  $("explanations").innerHTML = data.changes.map((c) =>
+    `<li><span class="tag">${esc(c.type)}</span><del>${esc(c.original)}</del> → <ins>${esc(c.replacement)}</ins><br><span class="muted">${esc(c.explanation)}</span></li>`).join("");
+  corrected = data.corrected; $("copy").disabled = false;
+}
+
+$("go").onclick = async () => {
+  $("go").disabled = true; $("status").textContent = "Reviewing..."; $("status").className = "muted";
+  try {
+    const r = await fetch("/api/review", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: $("text").value, tone: $("tone").value }) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.detail || r.statusText);
+    render(data); $("status").textContent = `${data.changes.length} change(s)`;
+  } catch (e) { $("status").textContent = e.message; $("status").className = "error"; }
+  finally { $("go").disabled = false; }
+};
+$("copy").onclick = () => navigator.clipboard.writeText(corrected);
+</script>
+</body>
+</html>
